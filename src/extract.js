@@ -36,7 +36,11 @@ function toPrice(raw) {
 
 function extractPrices(text) {
   if (!text) return [];
-  const raw = String(text);
+  // Parcela NÃO é preço: "12x de R$ 5,02" já virou POR R$ 5,02 num post
+  // real (whisky de R$ 54,34) — remove parcelas antes de extrair.
+  const raw = String(text)
+    .replace(/\b\d{1,2}\s*x\s*(?:de\s*)?R\$\s*[\d.]+(?:,\d{2})?/gi, ' ')
+    .replace(/\b(?:em\s+at[eé]\s+)?\d{1,2}x\s+sem\s+juros\b/gi, ' ');
   // Par explícito "De R$ X por R$ Y" (ou "DE 13,99 | POR 9,30", sem R$):
   // vale só o par, pra preço de recorrência/parcela não virar o POR.
   // Cada lado precisa ter R$ ou centavos (",99"): "Bateria de 5200 mAh ...

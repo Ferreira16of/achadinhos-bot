@@ -138,3 +138,10 @@ test('post de outra loja com Amazon no rodapé é ignorado', async () => {
   };
   assert.equal(await processMessage(msg, 'fonte', { config, queue }), null);
 });
+
+// Regressão 2026-12-30: parcela não é preço (whisky R$ 54,34, 12x de R$ 5,02
+// saiu como DE 54,34 POR 5,02 no canal).
+test('parcela 12x não vira preço da oferta', () => {
+  const prices = extractPrices("Whisky Ballantine's 750 ml\\n✅ Por R$ 54,34\\n(💳 12x de R$ 5,02)");
+  assert.deepEqual(prices.map((p) => p.cents), [5434]);
+});
