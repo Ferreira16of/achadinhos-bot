@@ -44,6 +44,7 @@ function formatPost(promo, config = {}, opts = {}) {
       if (de !== null && de > por) lines.push(`➡️ _DE ~${escapeMarkdownV2(formatPrice(de))}~_`);
       lines.push(`🔥 *POR ${escapeMarkdownV2(formatPrice(por))}* 🔥`);
     }
+    if (promo.coupon) lines.push(`🎟️ Cupom: *${escapeMarkdownV2(promo.coupon)}*`);
     lines.push('', `🔗 *${escapeMarkdownV2(promo.affiliateUrl)}*`);
     return lines.join('\n');
   };

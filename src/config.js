@@ -1,11 +1,38 @@
 'use strict';
-// Configuração central: lê o .env (se o dotenv estiver instalado) e valida
+// Configuração central: lê o .env (parser próprio, sem dependência) e valida
 // tudo na subida, com mensagens claras em pt-BR do que falta.
+const fs = require('fs');
 const path = require('path');
-try {
-  // eslint-disable-next-line global-require
-  require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
-} catch (_) { /* testes rodam sem dotenv instalado: usa só process.env */ }
+
+// Parser manual de .env: o modo telegram tem que funcionar SEM npm install
+// (sem node_modules o dotenv não carrega e o token "some"). Variável já
+// presente no ambiente de verdade tem prioridade sobre o arquivo.
+function loadEnvFile(envPath = path.resolve(__dirname, '../.env'), env = process.env) {
+  let content;
+  try {
+    content = fs.readFileSync(envPath, 'utf8');
+  } catch (_) {
+    return false; // sem .env: usa só o ambiente
+  }
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const match = trimmed.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    if (!match) continue;
+    const [, key, rawValue] = match;
+    if (env[key] !== undefined) continue;
+    let value = rawValue.trim();
+    if ((value.startsWith('"') && value.endsWith('"'))
+        || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    } else {
+      value = value.replace(/\s+#.*$/, '').trim();
+    }
+    env[key] = value;
+  }
+  return true;
+}
+loadEnvFile();
 
 function parseBool(value, fallback) {
   if (value === undefined || value === '') return fallback;
@@ -16,11 +43,28 @@ function parseIntOr(value, fallback) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function parseChannels(raw) {
+  return (raw || '').split(',').map((s) => s.trim()
+    .replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '')
+    .replace(/^@/, '').replace(/\/$/, '')).filter(Boolean);
+}
+
 function parseConfig(env = process.env) {
   const sourceGroups = (env.SOURCE_GROUPS || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
+  // Fonte padrão: canais públicos do Telegram (decisão do Anthony: "em vez
+  // de whats"). WhatsApp continua disponível com SOURCE_MODE=whatsapp|both.
+  const sourceMode = (env.SOURCE_MODE || 'telegram').trim().toLowerCase();
   return {
-    // Fonte: grupos (@g.us) e canais (@newsletter) do WhatsApp
+    sourceMode,
+    // Canais públicos do Telegram lidos pela prévia t.me/s/<canal>
+    telegramSourceChannels: parseChannels(
+      env.TELEGRAM_SOURCE_CHANNELS === undefined
+        ? 'achadinhostv,cpromosamazon' : env.TELEGRAM_SOURCE_CHANNELS),
+    telegramPollSeconds: Math.max(15, parseIntOr(env.TELEGRAM_POLL_SECONDS, 60)),
+    // false (padrão): primeira leitura só marca baseline, sem inundar o canal
+    processBacklog: parseBool(env.PROCESS_BACKLOG, false),
+    // Fonte WhatsApp (opcional): grupos (@g.us) e canais (@newsletter)
     sourceGroups,
     // Destino: Telegram (canal @achadinsamazon por padrão)
     telegramToken: (env.TELEGRAM_BOT_TOKEN || '').trim(),
@@ -60,12 +104,28 @@ function validateConfig(config, opts = {}) {
   if (!config.telegramChatId) {
     errors.push('TELEGRAM_CHAT_ID não configurado no .env — use -1005811764285 (canal @achadinsamazon) ou o ID do seu canal/grupo.');
   }
-  if (opts.requireSource !== false && config.sourceGroups.length === 0) {
+  const modes = ['telegram', 'whatsapp', 'both'];
+  if (!modes.includes(config.sourceMode)) {
+    errors.push(`SOURCE_MODE inválido: "${config.sourceMode}" — use telegram (padrão), whatsapp ou both.`);
+  }
+  const usaTelegram = config.sourceMode === 'telegram' || config.sourceMode === 'both';
+  const usaWhatsApp = config.sourceMode === 'whatsapp' || config.sourceMode === 'both';
+  if (opts.requireSource !== false && usaTelegram && config.telegramSourceChannels.length === 0) {
+    errors.push('TELEGRAM_SOURCE_CHANNELS vazio no .env — informe os canais públicos-fonte separados por vírgula (ex.: achadinhostv,cpromosamazon).');
+  }
+  for (const canal of config.telegramSourceChannels || []) {
+    if (!/^[A-Za-z0-9_]{5,}$/.test(canal)) {
+      errors.push(`TELEGRAM_SOURCE_CHANNELS contém um canal inválido: "${canal}" (use só o nome público, sem @ e sem link).`);
+    }
+  }
+  if (opts.requireSource !== false && usaWhatsApp && config.sourceGroups.length === 0) {
     errors.push('SOURCE_GROUPS vazio no .env — rode "npm run list-groups", copie os IDs dos grupos/canais-fonte (@g.us ou @newsletter) e cole no .env separados por vírgula.');
   }
-  for (const id of config.sourceGroups) {
-    if (!id.endsWith('@g.us') && !id.endsWith('@newsletter')) {
-      errors.push(`SOURCE_GROUPS contém um ID inválido: "${id}" (precisa terminar em @g.us para grupo ou @newsletter para canal).`);
+  if (usaWhatsApp) {
+    for (const id of config.sourceGroups) {
+      if (!id.endsWith('@g.us') && !id.endsWith('@newsletter')) {
+        errors.push(`SOURCE_GROUPS contém um ID inválido: "${id}" (precisa terminar em @g.us para grupo ou @newsletter para canal).`);
+      }
     }
   }
   if (!config.amazonTag) {
@@ -81,4 +141,4 @@ function validateConfig(config, opts = {}) {
 }
 
 const config = parseConfig();
-module.exports = { config, parseConfig, validateConfig };
+module.exports = { config, parseConfig, validateConfig, loadEnvFile };

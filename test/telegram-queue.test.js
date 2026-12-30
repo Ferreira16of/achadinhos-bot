@@ -101,7 +101,7 @@ test('config: valida token, fontes e dry-run padrão seguro', () => {
   const c = parseConfig({});
   assert.equal(c.dryRun, true);
   assert.equal(c.telegramChatId, '-1005811764285');
-  const { errors } = validateConfig(parseConfig({ DRY_RUN: 'false', SOURCE_GROUPS: '123@errado' }));
+  const { errors } = validateConfig(parseConfig({ DRY_RUN: 'false', SOURCE_MODE: 'whatsapp', SOURCE_GROUPS: '123@errado' }));
   assert.ok(errors.some((e) => e.includes('TELEGRAM_BOT_TOKEN')));
   assert.ok(errors.some((e) => e.includes('@g.us')));
   const ok = validateConfig(parseConfig({

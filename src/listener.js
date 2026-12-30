@@ -10,11 +10,26 @@ const { convertLink } = require('./affiliate');
  * { config, queue, convert } — convert padrão é o convertLink real.
  * Retorna a promoção enfileirada ou null (ignorada/pulada).
  */
+// Ordem de tentativa: Amazon direto primeiro, depois encurtador/redirecionador
+// (pode resolver pra Amazon), por último o resto. Limite por post pra um
+// post de cupons com 14 links não travar o ciclo resolvendo tudo.
+function prioritizeUrls(urls) {
+  const score = (u) => {
+    if (/amazon\./i.test(u)) return 0;
+    if (/amzn\.to|link\.amazon|a\.co/i.test(u)) return 1;
+    if (/\/go\/|awin1\.com|redirect|\/r\//i.test(u)) return 2;
+    return 3;
+  };
+  return [...new Set(urls)].sort((a, b) => score(a) - score(b)).slice(0, 8);
+}
+
 async function processMessage(message, sourceName, deps) {
   const { config, queue } = deps;
   const convert = deps.convert || convertLink;
   const info = extractPromoInfo(message.body || '');
-  if (info.urls.length === 0) {
+  // Fonte Telegram: o link de compra vem no href da âncora, não no texto
+  const urls = prioritizeUrls([...(message.urls || []), ...info.urls]);
+  if (urls.length === 0) {
     logger.debug('[Listener] Mensagem sem URL — ignorando.');
     return null;
   }
@@ -25,16 +40,23 @@ async function processMessage(message, sourceName, deps) {
 
   // Tenta cada URL até uma converter; sem conversão, não posta link alheio
   let converted = null;
-  for (const url of info.urls) {
+  for (const url of urls) {
     const result = await convert(url, config, deps);
     if (result.ok) { converted = result; break; }
-    logger.warn(`[Listener] Link pulado: ${result.reason}`);
+    logger.warn(`[Listener] Link pulado: ${String(result.reason).slice(0, 220)}`);
   }
   if (!converted) return null;
 
-  // Foto da oferta, se a mensagem do WhatsApp tiver imagem
-  let image = null;
-  if (message.hasMedia && (message.type === 'image' || !message.type)) {
+  // Foto da oferta: já baixada, via callback (fonte Telegram) ou WhatsApp
+  let image = message.image || null;
+  if (!image && deps.getImage) {
+    try {
+      image = await deps.getImage();
+    } catch (err) {
+      logger.warn(`[Listener] Não consegui baixar a foto da oferta (posto só texto): ${err.message}`);
+    }
+  }
+  if (!image && message.hasMedia && (message.type === 'image' || !message.type)) {
     try {
       const media = await message.downloadMedia();
       if (media && media.data && String(media.mimetype || '').startsWith('image/')) {
@@ -48,6 +70,7 @@ async function processMessage(message, sourceName, deps) {
   const promo = {
     title: info.title || 'Oferta do dia',
     hookCandidate: info.hookCandidate || '',
+    coupon: info.coupon || '',
     prices: info.prices,
     affiliateUrl: converted.affiliateUrl,
     platform: converted.platform,
@@ -81,4 +104,4 @@ function registerListener(client, deps) {
   logger.info(`[Listener] Escutando ${config.sourceGroups.length} fonte(s) do WhatsApp.`);
 }
 
-module.exports = { registerListener, processMessage };
+module.exports = { registerListener, processMessage, prioritizeUrls };

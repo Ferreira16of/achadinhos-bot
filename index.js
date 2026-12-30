@@ -1,13 +1,13 @@
 'use strict';
-// Achadinhos Bot: escuta ofertas em grupos/canais do WhatsApp, converte o
-// link de afiliado e posta no canal do Telegram (@achadinsamazon).
+// Achadinhos Bot: capta ofertas em canais públicos do Telegram (padrão) e/ou
+// grupos do WhatsApp, pega só link da Amazon, troca a tag pela do Anthony e
+// posta no canal @achadinsamazon pelo bot @achadinsbot.
 // Uso: npm start   (teste seguro antes: DRY_RUN=true no .env)
 const { config, validateConfig } = require('./src/config');
 const logger = require('./src/logger');
 const { TelegramClient } = require('./src/telegram');
 const { PromoQueue } = require('./src/queue');
-const { registerListener } = require('./src/listener');
-const { createWhatsAppClient } = require('./src/whatsapp');
+const { TelegramSourcePoller } = require('./src/telegram-source');
 
 async function main() {
   logger.setLevel(config.logLevel);
@@ -29,29 +29,46 @@ async function main() {
   }
 
   const queue = new PromoQueue(config, (promo) => telegram.sendPromo(promo));
-  const client = createWhatsAppClient();
+  queue.start().catch((err) => logger.error(`[Fila] Loop encerrado com erro: ${err.message}`));
 
-  client.once('ready', () => {
-    registerListener(client, { config, queue });
-    queue.start().catch((err) => logger.error(`[Fila] Loop encerrado com erro: ${err.message}`));
-    logger.info('='.repeat(50));
-    logger.info(`Achadinhos Bot no ar: ${config.sourceGroups.length} fonte(s) do WhatsApp -> Telegram ${config.telegramChatId}`);
-    logger.info('='.repeat(50));
-  });
+  const usaTelegram = config.sourceMode === 'telegram' || config.sourceMode === 'both';
+  const usaWhatsApp = config.sourceMode === 'whatsapp' || config.sourceMode === 'both';
+  let poller = null;
+  let whatsappClient = null;
 
   const shutdown = async () => {
     logger.info('Encerrando...');
+    if (poller) poller.stop();
     queue.stop();
     queue.persist();
-    try { await client.destroy(); } catch (_) { /* já desconectado */ }
+    if (whatsappClient) {
+      try { await whatsappClient.destroy(); } catch (_) { /* já desconectado */ }
+    }
     process.exit(0);
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
   process.on('unhandledRejection', (reason) => logger.error('Promise rejeitada:', reason));
 
-  logger.info('Conectando no WhatsApp (QR no terminal se for a primeira vez)...');
-  await client.initialize();
+  logger.info('='.repeat(50));
+  logger.info(`Achadinhos Bot no ar (fonte: ${config.sourceMode}) -> Telegram ${config.telegramChatId}`);
+  logger.info('='.repeat(50));
+
+  if (usaTelegram) {
+    // Sem login, sem QR, sem carregar whatsapp-web.js
+    poller = new TelegramSourcePoller(config, queue);
+    poller.start().catch((err) => logger.error(`[Fonte Telegram] Loop encerrado: ${err.message}`));
+  }
+
+  if (usaWhatsApp) {
+    // Require preguiçoso: só carrega Puppeteer se o modo pedir WhatsApp
+    const { registerListener } = require('./src/listener');
+    const { createWhatsAppClient } = require('./src/whatsapp');
+    whatsappClient = createWhatsAppClient();
+    whatsappClient.once('ready', () => registerListener(whatsappClient, { config, queue }));
+    logger.info('Conectando no WhatsApp (QR no terminal se for a primeira vez)...');
+    await whatsappClient.initialize();
+  }
 }
 
 main().catch((err) => {

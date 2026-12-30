@@ -26,18 +26,53 @@ function formatPrice(cents) {
   return `R$ ${grouped},${centavos}`;
 }
 
+const PRICE_RE = 'R\\$\\s?\\d{1,3}(?:\\.\\d{3})*(?:,\\d{2})?|R\\$\\s?\\d+(?:,\\d{2})?';
+
+function toPrice(raw) {
+  const cents = priceToCents(raw);
+  return cents === null || cents <= 0
+    ? null : { raw: String(raw).trim(), cents, formatted: formatPrice(cents) };
+}
+
 function extractPrices(text) {
   if (!text) return [];
-  const matches = String(text).match(/R\$\s?\d{1,3}(?:\.\d{3})*(?:,\d{2})?|R\$\s?\d+(?:,\d{2})?/gi) || [];
+  const raw = String(text);
+  // Par explícito "De R$ X por R$ Y" (ou "DE 13,99 | POR 9,30", sem R$):
+  // vale só o par, pra preço de recorrência/parcela não virar o POR.
+  // Cada lado precisa ter R$ ou centavos (",99"): "Bateria de 5200 mAh ...
+  // Por: R$ 899" NÃO é par DE/POR.
+  const lado = '(?:R\\$\\s*(\\d{1,3}(?:\\.\\d{3})*(?:,\\d{2})?)|(\\d{1,3}(?:\\.\\d{3})*,\\d{2}))';
+  const pair = raw.match(new RegExp(
+    `\\bde\\s*:?\\s*${lado}[\\s\\S]{0,60}?\\bpor\\s*:?\\s*${lado}`, 'i'));
+  if (pair) {
+    const de = toPrice(`R$ ${pair[1] || pair[2]}`);
+    const por = toPrice(`R$ ${pair[3] || pair[4]}`);
+    if (de && por && de.cents > por.cents) return [de, por];
+    if (por) return [por];
+  }
+  const matches = raw.match(new RegExp(PRICE_RE, 'gi')) || [];
   const seen = new Set();
   const prices = [];
-  for (const raw of matches) {
-    const cents = priceToCents(raw);
-    if (cents === null || cents <= 0 || seen.has(cents)) continue;
-    seen.add(cents);
-    prices.push({ raw: raw.trim(), cents, formatted: formatPrice(cents) });
+  for (const m of matches) {
+    const price = toPrice(m);
+    if (!price || seen.has(price.cents)) continue;
+    seen.add(price.cents);
+    prices.push(price);
   }
   return prices;
+}
+
+// Código de cupom claro no texto ("cupom: ABC10", "use o cupom ABC10").
+// Sem padrão claro, retorna '' — nunca inventa cupom.
+function extractCoupon(text) {
+  if (!text) return '';
+  const m = String(text).match(
+    /(?:cupom|c[óo]digo(?:\s+promocional)?)\s*(?:de\s+desconto\s*)?[:\-]?\s*\*?([A-Z0-9][A-Z0-9_-]{2,19})\*?/i);
+  if (!m) return '';
+  const code = m[1].toUpperCase();
+  // Evita capturar palavra comum depois de "cupom" (ex.: "cupom de desconto")
+  if (['DE', 'DESCONTO', 'NA', 'NO', 'PARA', 'PRA', 'COM', 'SEM'].includes(code)) return '';
+  return code;
 }
 
 const HOOK_KEYWORDS = /(promo|oferta|imperd|corre|desconto|achadinho|baixou|pre[çc]o baixo|queima)/i;
@@ -68,7 +103,11 @@ function extractPromoInfo(text) {
   const prices = extractPrices(rawText);
   const useful = rawText.split('\n').map(cleanLine)
     .filter((l) => l.length >= 3 && !isPriceOnlyLine(l))
-    .filter((l) => !/^(compre|link|clique|acesse|garanta o seu)[:!]?$/i.test(l));
+    .filter((l) => !/^(compre|link|clique|acesse|garanta o seu)[:!]?$/i.test(l))
+    // Linhas típicas das fontes do Telegram que não são nome de produto
+    .filter((l) => !/^#\S+$/.test(l))
+    .filter((l) => !/^(comprar|compre aqui|loja oficial|canal exclusivo|selecione|frete gr[áa]tis|ofertas? rel[âa]mpago)/i.test(l))
+    .filter((l) => !/^(de|por)\s*:?\s*(r\$\s*)?[\d.,]+/i.test(l));
 
   let title = useful[0] || '';
   let hookCandidate = '';
@@ -78,7 +117,7 @@ function extractPromoInfo(text) {
   }
   // Título não pode carregar preço colado no fim
   title = title.replace(/\s*(de\s*)?R\$\s?[\d.,]+.*$/i, '').trim() || title;
-  return { urls, prices, title, hookCandidate, rawText };
+  return { urls, prices, title, hookCandidate, coupon: extractCoupon(rawText), rawText };
 }
 
-module.exports = { extractUrls, extractPrices, extractPromoInfo, priceToCents, formatPrice };
+module.exports = { extractUrls, extractPrices, extractPromoInfo, extractCoupon, priceToCents, formatPrice };
