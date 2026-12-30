@@ -29,7 +29,7 @@ diferente do produto, ele é aproveitado.
 Com `COARENA_API_KEY` configurada, **só o gancho** é criado por IA — a
 [Coarena](https://coarena.ai), a mesma API usada no Chatly
 (`https://coarena.ai/api/v1`, OpenAI-compatível, modelo padrão
-`gpt-6-luna`). Título, preços, cupom e link continuam determinísticos,
+`deepseek-v4-1-flash-1017`). Título, preços, cupom e link continuam determinísticos,
 extraídos do post-fonte. A IA recebe título, DE/POR, % de desconto e se
 tem cupom, e devolve um gancho curto em caixa alta; a resposta é validada
 antes de entrar no post (não pode repetir o produto/marca, citar preço ou

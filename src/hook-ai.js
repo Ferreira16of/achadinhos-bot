@@ -12,7 +12,7 @@ const SYSTEM_PROMPT = [
   'Você escreve o gancho de um post de canal brasileiro de achadinhos/ofertas.',
   'Responda com UM gancho só, em português, em CAIXA ALTA, com no máximo 6 palavras e 48 caracteres.',
   'Não repita o nome do produto nem a marca. Não use emoji, aspas, markdown nem link.',
-  'Não invente preço, desconto nem benefício: só cite valores que vierem nos dados.',
+  'Não invente benefício. Não cite preço em R$ (ele já aparece embaixo no post); pode citar o percentual de desconto se vier nos dados. Foque no benefício/uso do produto ou na urgência da oferta.',
   'Tom de oferta de verdade, variado: não comece sempre com a mesma palavra.',
   'Responda só o gancho, sem explicação.',
 ].join(' ');
@@ -76,6 +76,7 @@ function validateAiHook(raw, promo) {
     .filter((w) => w.length > 3 && !GENERIC_WORDS.has(w) && titleWords.has(w));
   if (overlap.length >= 2) return null;
 
+  if (/R\$/.test(hook)) return null; // preço já aparece embaixo no post
   const { por, de } = priceCents(promo);
   // Preço citado tem que ser exatamente o DE ou o POR dos dados
   const allowed = new Set([por, de].filter((c) => c !== null));
@@ -115,24 +116,39 @@ async function generateAiHook(promo, config = {}, deps = {}) {
   const baseUrl = String(config.coarenaBaseUrl || 'https://coarena.ai/api/v1')
     .replace(/\/+$/, '');
   const timeoutMs = config.hookAiTimeoutMs || 8000;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
+  const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
   try {
-    const response = await fetchFn(`${baseUrl}/chat/completions`, {
+    let response = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await sleep(attempt * 4000); // 429 do plano grátis: espera e tenta de novo
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        response = await fetchFn(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         authorization: `Bearer ${config.coarenaApiKey}`,
       },
       body: JSON.stringify({
-        model: config.coarenaModel || 'gpt-6-luna',
+        model: config.coarenaModel || 'deepseek-v4-1-flash-1017',
         messages: buildMessages(promo),
         temperature: 0.9,
-        max_tokens: 40,
+        // deepseek-v4-1-flash-1017 raciocina antes de responder: com teto baixo o raciocínio
+        // consome tudo e o content vem null (finish_reason=length, provado ao vivo).
+        // reasoning_effort low zera os reasoning_tokens e o gancho sai direto.
+        reasoning_effort: 'low',
+        max_tokens: 300,
       }),
-      signal: controller.signal,
-    });
+        signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (response && response.status === 429 && attempt < 2) continue;
+      break;
+    }
     if (!response || !response.ok) {
       logger.warn(`[Gancho IA] Coarena respondeu ${response ? response.status : 'sem resposta'} — usando gancho por regra.`);
       return null;
@@ -152,8 +168,6 @@ async function generateAiHook(promo, config = {}, deps = {}) {
       ? `timeout de ${timeoutMs}ms` : (err && err.message) || 'erro desconhecido';
     logger.warn(`[Gancho IA] Falhou (${reason}) — usando gancho por regra.`);
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

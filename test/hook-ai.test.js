@@ -16,7 +16,7 @@ const config = {
   hookAi: true,
   coarenaApiKey: 'chave-de-teste',
   coarenaBaseUrl: 'https://coarena.ai/api/v1',
-  coarenaModel: 'gpt-6-luna',
+  coarenaModel: 'deepseek-v4-1-flash-1017',
   hookAiTimeoutMs: 8000,
 };
 
@@ -39,8 +39,9 @@ test('IA gera gancho válido e ele entra no post', async () => {
   assert.equal(capture.url, 'https://coarena.ai/api/v1/chat/completions');
   assert.equal(capture.opts.headers.authorization, 'Bearer chave-de-teste');
   const body = JSON.parse(capture.opts.body);
-  assert.equal(body.model, 'gpt-6-luna');
-  assert.equal(body.max_tokens, 40);
+  assert.equal(body.model, 'deepseek-v4-1-flash-1017');
+  assert.equal(body.max_tokens, 300);
+  assert.equal(body.reasoning_effort, 'low');
   assert.match(body.messages[1].content, /De: R\$ 129,00/);
   assert.match(body.messages[1].content, /Por: R\$ 75,00/);
   assert.match(body.messages[1].content, /Desconto: 42%/);
@@ -53,7 +54,7 @@ test('prompt pede gancho curto, sem repetir produto e sem inventar preço', () =
   const [system, user] = buildMessages({ ...promo, coupon: 'CUPOM10' });
   assert.match(system.content, /CAIXA ALTA/);
   assert.match(system.content, /Não repita o nome do produto/);
-  assert.match(system.content, /Não invente preço/);
+  assert.match(system.content, /Não cite preço em R\$/);
   assert.match(user.content, /Cupom: sim/);
 });
 
@@ -90,11 +91,10 @@ test('resposta repetindo o título é rejeitada', async () => {
   assert.equal(validateAiHook('TORRADEIRA CADENCE BARATA', promo), null);
 });
 
-test('preço ou desconto inventado é rejeitado; preço real passa', () => {
+test('preço no gancho é rejeitado (já aparece embaixo); desconto real passa', () => {
   assert.equal(validateAiHook('SÓ R$ 49,90 HOJE', promo), null);
   assert.equal(validateAiHook('90% DE DESCONTO', promo), null);
-  assert.equal(validateAiHook('POR R$ 75,00 VALE MUITO', promo),
-    'POR R$ 75,00 VALE MUITO');
+  assert.equal(validateAiHook('POR R$ 75,00 VALE MUITO', promo), null);
   assert.equal(validateAiHook('42% OFF PRA VOCÊ', promo), '42% OFF PRA VOCÊ');
   assert.equal(validateAiHook('TOTALMENTE GRÁTIS', promo), null);
   assert.equal(validateAiHook('CORRE https://exemplo.com', promo), null);
@@ -156,7 +156,7 @@ test('config do gancho IA: padrões, desligar e avisos', () => {
   const padrao = parseConfig({});
   assert.equal(padrao.hookAi, true);
   assert.equal(padrao.coarenaBaseUrl, 'https://coarena.ai/api/v1');
-  assert.equal(padrao.coarenaModel, 'gpt-6-luna');
+  assert.equal(padrao.coarenaModel, 'deepseek-v4-1-flash-1017');
   assert.equal(padrao.hookAiTimeoutMs, 8000);
   assert.equal(padrao.coarenaApiKey, '');
   assert.ok(validateConfig(padrao).warnings.some((w) => w.includes('COARENA_API_KEY')));

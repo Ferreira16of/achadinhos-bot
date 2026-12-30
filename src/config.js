@@ -82,7 +82,7 @@ function parseConfig(env = process.env) {
     hookAi: parseBool(env.HOOK_AI, true),
     coarenaApiKey: (env.COARENA_API_KEY || '').trim(),
     coarenaBaseUrl: (env.COARENA_BASE_URL || 'https://coarena.ai/api/v1').trim().replace(/\/+$/, ''),
-    coarenaModel: (env.COARENA_MODEL || 'gpt-6-luna').trim() || 'gpt-6-luna',
+    coarenaModel: (env.COARENA_MODEL || 'deepseek-v4-1-flash-1017').trim() || 'deepseek-v4-1-flash-1017',
     hookAiTimeoutMs: Math.min(30000, Math.max(500, parseIntOr(env.HOOK_AI_TIMEOUT_MS, 8000))),
     // Teto de tempo de uma passada do run-once (GitHub Actions roda a
     // cada 5 min; o que sobrar na fila vai pra próxima passada)
