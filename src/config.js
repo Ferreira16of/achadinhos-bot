@@ -77,6 +77,13 @@ function parseConfig(env = process.env) {
     // Gancho fixo opcional; vazio = derivado do contexto da oferta
     // (desconto, cupom, preço, categoria) — nunca repete o produto
     hook: (env.HOOK || '').trim(),
+    // Gancho por IA (Coarena, a mesma API do Chatly): SÓ o gancho usa IA.
+    // Sem COARENA_API_KEY ou com HOOK_AI=false, vale o gancho por regra.
+    hookAi: parseBool(env.HOOK_AI, true),
+    coarenaApiKey: (env.COARENA_API_KEY || '').trim(),
+    coarenaBaseUrl: (env.COARENA_BASE_URL || 'https://coarena.ai/api/v1').trim().replace(/\/+$/, ''),
+    coarenaModel: (env.COARENA_MODEL || 'gpt-6-luna').trim() || 'gpt-6-luna',
+    hookAiTimeoutMs: Math.min(30000, Math.max(500, parseIntOr(env.HOOK_AI_TIMEOUT_MS, 8000))),
     // Teto de tempo de uma passada do run-once (GitHub Actions roda a
     // cada 5 min; o que sobrar na fila vai pra próxima passada)
     runOnceMaxMs: Math.max(10, parseIntOr(env.RUN_ONCE_MAX_SECONDS, 240)) * 1000,
@@ -137,6 +144,13 @@ function validateConfig(config, opts = {}) {
   }
   if (config.queueDelayMinMs < 0 || config.queueDelayMaxMs < config.queueDelayMinMs) {
     errors.push('QUEUE_DELAY_MIN_MS/QUEUE_DELAY_MAX_MS inválidos: o mínimo precisa ser >= 0 e o máximo >= mínimo.');
+  }
+  if (config.hookAi && !config.coarenaApiKey) {
+    warnings.push('COARENA_API_KEY não configurada — gancho por regra (sem IA). Pra ligar o gancho por IA, cadastre a chave no .env/secret.');
+  }
+  if (config.hookAi && config.coarenaApiKey
+      && !/^https?:\/\/[^\s/]+/.test(config.coarenaBaseUrl || '')) {
+    errors.push(`COARENA_BASE_URL inválida: "${config.coarenaBaseUrl}" — use uma URL como https://coarena.ai/api/v1.`);
   }
   if (config.dryRun) {
     warnings.push('DRY_RUN=true: nada será postado no Telegram, só logado. Mude para DRY_RUN=false no .env quando for pra valer.');

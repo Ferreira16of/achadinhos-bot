@@ -24,6 +24,10 @@ jobs:
     timeout-minutes: 10
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      # Gancho por IA (Coarena): cadastre o secret COARENA_API_KEY em
+      # Settings > Secrets and variables > Actions > Secrets. Enquanto
+      # ele não existir, vem vazio e o bot usa o gancho por regra.
+      COARENA_API_KEY: ${{ secrets.COARENA_API_KEY }}
       TELEGRAM_CHAT_ID: '-1005811764285'
       AMAZON_TAG: anthonyf02-20
       SOURCE_MODE: telegram

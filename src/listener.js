@@ -4,6 +4,7 @@
 const logger = require('./logger');
 const { extractPromoInfo } = require('./extract');
 const { convertLink } = require('./affiliate');
+const { generateAiHook } = require('./hook-ai');
 
 /**
  * Processa uma mensagem recebida. deps injetáveis pra teste:
@@ -79,6 +80,20 @@ async function processMessage(message, sourceName, deps) {
     sourceGroup: sourceName,
     receivedAt: new Date().toISOString(),
   };
+
+  // Duplicata não gasta chamada de IA (o hash não inclui o gancho)
+  if (typeof queue.isDuplicate === 'function' && queue.isDuplicate(promo)) {
+    logger.info(`[Listener] Duplicata ignorada: "${promo.title}"`);
+    return null;
+  }
+
+  // Gancho por IA (Coarena), uma vez só, antes de enfileirar: o gancho
+  // fica gravado na promo persistida, retry de envio não chama IA de novo.
+  // Sem chave/falha/resposta inválida -> mantém o gancho da fonte/regra.
+  const aiHook = deps.generateAiHook || generateAiHook;
+  const hook = await aiHook(promo, config, deps);
+  if (hook) promo.hookCandidate = hook;
+
   return queue.enqueue(promo) ? promo : null;
 }
 

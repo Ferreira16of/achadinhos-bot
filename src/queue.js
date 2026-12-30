@@ -63,6 +63,12 @@ class PromoQueue {
     for (const [hash, ts] of this.seen) if (ts < cutoff) this.seen.delete(hash);
   }
 
+  // Duplicata recente? (pra não gastar chamada de IA numa oferta repetida)
+  isDuplicate(promo) {
+    this.pruneSeen();
+    return this.seen.has(promoHash(promo));
+  }
+
   // Retorna true se entrou na fila, false se era duplicata recente.
   enqueue(promo) {
     this.pruneSeen();

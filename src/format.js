@@ -151,4 +151,6 @@ function formatPost(promo, config = {}, opts = {}) {
   return text;
 }
 
-module.exports = { escapeMarkdownV2, formatPost, makeHook, GENERIC_HOOKS };
+module.exports = {
+  escapeMarkdownV2, formatPost, makeHook, GENERIC_HOOKS, repeatsTitle, priceCents,
+};

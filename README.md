@@ -24,6 +24,31 @@ achadinho (`ACHADINHO DO DIA`, `CORRE QUE ACABA`...) escolhido por hash do
 título, pra não mudar em retry. Se a fonte trouxer um gancho próprio
 diferente do produto, ele é aproveitado.
 
+### Gancho por IA (Coarena)
+
+Com `COARENA_API_KEY` configurada, **só o gancho** é criado por IA — a
+[Coarena](https://coarena.ai), a mesma API usada no Chatly
+(`https://coarena.ai/api/v1`, OpenAI-compatível, modelo padrão
+`gpt-6-luna`). Título, preços, cupom e link continuam determinísticos,
+extraídos do post-fonte. A IA recebe título, DE/POR, % de desconto e se
+tem cupom, e devolve um gancho curto em caixa alta; a resposta é validada
+antes de entrar no post (não pode repetir o produto/marca, citar preço ou
+desconto diferente dos dados, trazer link/emoji nem prometer "grátis" com
+preço no post).
+
+**Fallback sempre**: sem chave, com `HOOK_AI=false`, timeout
+(`HOOK_AI_TIMEOUT_MS`, padrão 8s), erro da API ou resposta inválida, vale o
+gancho por regra descrito acima — o bot nunca deixa de postar por causa da
+IA. O gancho é gerado uma vez, antes de enfileirar, e fica gravado na
+oferta persistida (retry de envio não chama a IA de novo; duplicata nem
+chama). `HOOK` fixo, se configurado, continua tendo prioridade e dispensa
+a IA.
+
+Pra ligar: ponha `COARENA_API_KEY` no `.env` local e/ou cadastre o secret
+**`COARENA_API_KEY`** no GitHub (**Settings → Secrets and variables →
+Actions → Secrets**) pro workflow usar. Chave nunca em arquivo commitado.
+`COARENA_BASE_URL` e `COARENA_MODEL` são opcionais.
+
 Se o post-fonte tiver foto, o repost vai com foto. Se tiver dois preços, o
 maior vira o DE e o menor o POR; com um preço, vai só o POR (sempre com
 centavos). Se tiver código de cupom claro no texto, entra a linha
@@ -154,6 +179,8 @@ Veja `.env.example`, comentado. Resumo: `TELEGRAM_BOT_TOKEN`,
 `TELEGRAM_SOURCE_CHANNELS`, `TELEGRAM_POLL_SECONDS`, `PROCESS_BACKLOG`,
 `SOURCE_GROUPS` (só WhatsApp), `AMAZON_TAG`, `HOOK` (gancho fixo opcional;
 vazio = derivado do contexto da oferta, nunca repete o produto),
+`HOOK_AI`/`COARENA_API_KEY`/`COARENA_BASE_URL`/`COARENA_MODEL`/
+`HOOK_AI_TIMEOUT_MS` (gancho por IA, ver seção acima),
 `REQUIRE_PRICE`, `QUEUE_DELAY_MIN_MS`/`QUEUE_DELAY_MAX_MS` (anti-flood),
 `RUN_ONCE_MAX_SECONDS` (teto de uma passada do run-once),
 `DEDUP_RETENTION_HOURS`, `DATA_DIR`, `LOG_LEVEL`.
@@ -236,6 +263,7 @@ src/telegram-source.js     fonte Telegram público: polling t.me/s, parser, base
 src/extract.js             URL, preços (centavos), título e cupom
 src/affiliate.js           só Amazon: resolve redirecionador, ASIN, troca a tag
 src/format.js              formato do canal em MarkdownV2 (escape completo)
+src/hook-ai.js             gancho por IA (Coarena) com validação e fallback
 src/telegram.js            Bot API oficial via fetch, retry com retry_after
 src/queue.js               fila FIFO persistente + dedup persistido
 src/listener.js            processa mensagem/post-fonte e enfileira
