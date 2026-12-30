@@ -1,6 +1,8 @@
 'use strict';
-// Gancho por IA (Coarena, a mesma API que o Anthony usa no Chatly).
-// SÓ o gancho usa IA: título, preço, cupom e link continuam determinísticos.
+// Post bonito por IA (Coarena, a mesma API que o Anthony usa no Chatly):
+// UMA chamada barata devolve gancho + nome do produto limpo. Preço, cupom,
+// link e o modelo do post continuam determinísticos — a IA não inventa
+// preço nem troca o produto (nome validado contra o título original).
 // Qualquer problema (sem chave, HOOK_AI=false, timeout, erro, resposta
 // inválida) retorna null e o post usa o gancho por regra de format.js —
 // o bot nunca deixa de postar por causa da IA.
@@ -9,12 +11,10 @@ const { formatPrice, priceToCents } = require('./extract');
 const { repeatsTitle, priceCents } = require('./format');
 
 const SYSTEM_PROMPT = [
-  'Você escreve o gancho de um post de canal brasileiro de achadinhos/ofertas.',
-  'Responda com UM gancho só, em português, em CAIXA ALTA, com no máximo 6 palavras e 48 caracteres.',
-  'Não repita o nome do produto nem a marca. Não use emoji, aspas, markdown nem link.',
-  'Não invente benefício. Não cite preço em R$ (ele já aparece embaixo no post); pode citar o percentual de desconto se vier nos dados. Foque no benefício/uso do produto ou na urgência da oferta.',
-  'Tom de oferta de verdade, variado: não comece sempre com a mesma palavra.',
-  'Responda só o gancho, sem explicação.',
+  'Você deixa bonito o post de um canal brasileiro de achadinhos/ofertas.',
+  'Responda SÓ um JSON válido, sem markdown: {"gancho":"...","nome":"..."}',
+  'gancho: português, CAIXA ALTA, no máximo 6 palavras e 48 caracteres. Não repita o nome do produto nem a marca. Sem emoji, aspas ou link. Não invente benefício. Não cite preço em R$ (já aparece embaixo); pode citar o percentual de desconto se vier nos dados. Foque no benefício/uso ou na urgência, variando o começo.',
+  'nome: o nome do produto limpo e curto (máximo 70 caracteres), mantendo marca, modelo e especificação essencial (tamanho, voltagem, capacidade). Tire lixo de anúncio: emoji, "frete grátis", "loja oficial", "promoção", repetições e caixa alta gritada. Não invente característica que não está no nome original. Capitalização normal.',
 ].join(' ');
 
 function buildMessages(promo) {
@@ -97,22 +97,51 @@ function validateAiHook(raw, promo) {
   return hook;
 }
 
+// Nome limpo da IA: só aceita se for claramente o mesmo produto —
+// compartilha palavras significativas com o título original, sem preço/link.
+function validateAiTitle(raw, promo) {
+  if (!raw || typeof raw !== 'string') return null;
+  const title = raw.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ')
+    .replace(/[*_`#>~]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (title.length < 5 || title.length > 80) return null;
+  if (/https?:|www\.|R\$/i.test(title)) return null;
+  const original = new Set(normalizeWords(promo.title).filter((w) => w.length > 2));
+  const shared = normalizeWords(title).filter((w) => w.length > 2 && original.has(w));
+  if (shared.length < 2) return null;
+  return title;
+}
+
+function parseAiPolish(content, promo) {
+  if (!content || typeof content !== 'string') return { hook: null, title: null };
+  const jsonMatch = content.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const parsed = JSON.parse(jsonMatch[0]);
+      return {
+        hook: validateAiHook(parsed.gancho, promo),
+        title: validateAiTitle(parsed.nome, promo),
+      };
+    } catch (_) { /* cai pro texto puro abaixo */ }
+  }
+  return { hook: validateAiHook(content, promo), title: null };
+}
+
 /**
  * Pede um gancho pra Coarena. deps injetáveis pra teste: { fetch }.
  * Retorna o gancho validado ou null (fallback pro gancho por regra).
  * Nunca lança e nunca loga a chave.
  */
-async function generateAiHook(promo, config = {}, deps = {}) {
-  if (config.hookAi === false) return null;
+async function generateAiPolish(promo, config = {}, deps = {}) {
+  if (config.hookAi === false) return { hook: null, title: null };
   if (!config.coarenaApiKey) {
     logger.debug('[Gancho IA] Sem COARENA_API_KEY — usando gancho por regra.');
-    return null;
+    return { hook: null, title: null };
   }
   // HOOK fixo da config tem prioridade no makeHook: não gastar IA à toa
-  if (config.hook && String(config.hook).trim()) return null;
+  if (config.hook && String(config.hook).trim()) return { hook: null, title: null };
 
   const fetchFn = deps.fetch || globalThis.fetch;
-  if (typeof fetchFn !== 'function') return null;
+  if (typeof fetchFn !== 'function') return { hook: null, title: null };
   const baseUrl = String(config.coarenaBaseUrl || 'https://coarena.ai/api/v1')
     .replace(/\/+$/, '');
   const timeoutMs = config.hookAiTimeoutMs || 8000;
@@ -137,9 +166,9 @@ async function generateAiHook(promo, config = {}, deps = {}) {
         temperature: 0.9,
         // deepseek-v4-1-flash-1017 raciocina antes de responder: com teto baixo o raciocínio
         // consome tudo e o content vem null (finish_reason=length, provado ao vivo).
-        // reasoning_effort low zera os reasoning_tokens e o gancho sai direto.
-        reasoning_effort: 'low',
-        max_tokens: 300,
+        // reasoning_effort none zera os reasoning_tokens (provado ao vivo) e sai direto.
+        reasoning_effort: 'none',
+        max_tokens: 600,
       }),
         signal: controller.signal,
         });
@@ -151,24 +180,31 @@ async function generateAiHook(promo, config = {}, deps = {}) {
     }
     if (!response || !response.ok) {
       logger.warn(`[Gancho IA] Coarena respondeu ${response ? response.status : 'sem resposta'} — usando gancho por regra.`);
-      return null;
+      return { hook: null, title: null };
     }
     const data = await response.json();
     const content = data && data.choices && data.choices[0]
       && data.choices[0].message && data.choices[0].message.content;
-    const hook = validateAiHook(content, promo);
-    if (!hook) {
+    const polish = parseAiPolish(content, promo);
+    if (!polish.hook && !polish.title) {
       logger.warn('[Gancho IA] Resposta da IA não passou na validação — usando gancho por regra.');
-      return null;
+      return polish;
     }
-    logger.info(`[Gancho IA] Gancho gerado: "${hook}"`);
-    return hook;
+    logger.info(`[Gancho IA] Gancho: "${polish.hook}" | Nome: "${polish.title}"`);
+    return polish;
   } catch (err) {
     const reason = err && err.name === 'AbortError'
       ? `timeout de ${timeoutMs}ms` : (err && err.message) || 'erro desconhecido';
     logger.warn(`[Gancho IA] Falhou (${reason}) — usando gancho por regra.`);
-    return null;
+    return { hook: null, title: null };
   }
 }
 
-module.exports = { generateAiHook, validateAiHook, buildMessages, SYSTEM_PROMPT };
+async function generateAiHook(promo, config = {}, deps = {}) {
+  return (await generateAiPolish(promo, config, deps)).hook;
+}
+
+module.exports = {
+  generateAiHook, generateAiPolish, validateAiHook, validateAiTitle,
+  parseAiPolish, buildMessages, SYSTEM_PROMPT,
+};

@@ -38,6 +38,7 @@ jobs:
       DRY_RUN: ${{ vars.DRY_RUN || 'true' }}
       RUN_ONCE_MAX_SECONDS: '240'
       # Volume alto de fontes: anti-flood mais curto pra fila andar
+      REQUIRE_PRICE: 'true'
       QUEUE_DELAY_MIN_MS: '15000'
       QUEUE_DELAY_MAX_MS: '40000'
       DATA_DIR: ./data
@@ -57,9 +58,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: data
-          key: achadinhos-data-${{ github.run_id }}
+          key: achadinhos-data-v2-${{ github.run_id }}
           restore-keys: |
-            achadinhos-data-
+            achadinhos-data-v2-
 
       # Modo telegram usa só Node puro: sem npm install.
       - name: Uma passada do bot

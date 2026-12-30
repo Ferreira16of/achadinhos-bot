@@ -71,7 +71,7 @@ function extractCoupon(text) {
   if (!m) return '';
   const code = m[1].toUpperCase();
   // Evita capturar palavra comum depois de "cupom" (ex.: "cupom de desconto")
-  if (['DE', 'DESCONTO', 'NA', 'NO', 'PARA', 'PRA', 'COM', 'SEM'].includes(code)) return '';
+  if (['DE', 'DESCONTO', 'NA', 'NO', 'PARA', 'PRA', 'COM', 'SEM', 'AQUI', 'APLICADO', 'ATIVO', 'DISPONIVEL', 'DISPONÍVEL', 'EXCLUSIVO', 'ESPECIAL', 'NOVO', 'TODOS', 'VOCE', 'VOCÊ'].includes(code)) return '';
   return code;
 }
 

@@ -3,8 +3,8 @@
 // link de afiliado e enfileira pro Telegram. Nada é enviado pelo WhatsApp.
 const logger = require('./logger');
 const { extractPromoInfo } = require('./extract');
-const { convertLink, isAmazonUrl, isOtherStoreUrl } = require('./affiliate');
-const { generateAiHook } = require('./hook-ai');
+const { convertLink, isAmazonUrl, isOtherStoreUrl, extractAsin } = require('./affiliate');
+const { generateAiPolish } = require('./hook-ai');
 
 /**
  * Processa uma mensagem recebida. deps injetáveis pra teste:
@@ -58,24 +58,12 @@ async function processMessage(message, sourceName, deps) {
   }
   if (!converted) return null;
 
-  // Foto da oferta: já baixada, via callback (fonte Telegram) ou WhatsApp
-  let image = message.image || null;
-  if (!image && deps.getImage) {
-    try {
-      image = await deps.getImage();
-    } catch (err) {
-      logger.warn(`[Listener] Não consegui baixar a foto da oferta (posto só texto): ${err.message}`);
-    }
-  }
-  if (!image && message.hasMedia && (message.type === 'image' || !message.type)) {
-    try {
-      const media = await message.downloadMedia();
-      if (media && media.data && String(media.mimetype || '').startsWith('image/')) {
-        image = { data: media.data, mimetype: media.mimetype, filename: media.filename || 'oferta.jpg' };
-      }
-    } catch (err) {
-      logger.warn(`[Listener] Não consegui baixar a imagem da oferta (posto só texto): ${err.message}`);
-    }
+  // Desconto absurdo (>85%) quase sempre é preço lido errado da fonte:
+  // não posta pra não queimar o canal com preço falso.
+  const cents = info.prices.map((p) => p.cents ?? p).filter((c) => c > 0);
+  if (cents.length >= 2 && Math.min(...cents) < Math.max(...cents) * 0.15) {
+    logger.warn(`[Listener] Desconto absurdo ignorado: "${info.title}" ${cents.join('/')}`);
+    return null;
   }
 
   const promo = {
@@ -86,7 +74,7 @@ async function processMessage(message, sourceName, deps) {
     affiliateUrl: converted.affiliateUrl,
     platform: converted.platform,
     converted: converted.converted,
-    image,
+    image: null,
     sourceGroup: sourceName,
     receivedAt: new Date().toISOString(),
   };
@@ -97,12 +85,36 @@ async function processMessage(message, sourceName, deps) {
     return null;
   }
 
+  // Foto LIMPA do produto direto da Amazon pelo ASIN. Foto da fonte vem
+  // com moldura/marca do canal concorrente (rejeitada pelo Anthony) — sem
+  // imagem da Amazon, posta só texto em vez de propaganda alheia.
+  let image = null;
+  const asin = extractAsin(converted.affiliateUrl || '');
+  if (asin) {
+    try {
+      const fetchFn = deps.fetch || globalThis.fetch;
+      const res = await fetchFn(`https://m.media-amazon.com/images/P/${asin}.01.LZZZZZZZ.jpg`,
+        { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8000) });
+      if (res && res.ok) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        const type = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+        if (buf.length > 3000 && /image\/(jpeg|png)/.test(type)) {
+          image = { data: buf, mimetype: type.split(';')[0], filename: `${asin}.jpg` };
+        }
+      }
+    } catch (err) {
+      logger.warn(`[Listener] Sem imagem limpa da Amazon (${err.message}) — posto só texto.`);
+    }
+  }
+  promo.image = image;
+
   // Gancho por IA (Coarena), uma vez só, antes de enfileirar: o gancho
   // fica gravado na promo persistida, retry de envio não chama IA de novo.
   // Sem chave/falha/resposta inválida -> mantém o gancho da fonte/regra.
-  const aiHook = deps.generateAiHook || generateAiHook;
-  const hook = await aiHook(promo, config, deps);
-  if (hook) promo.hookCandidate = hook;
+  const aiPolish = deps.generateAiPolish || generateAiPolish;
+  const polish = await aiPolish(promo, config, deps);
+  if (polish && polish.hook) promo.hookCandidate = polish.hook;
+  if (polish && polish.title) promo.title = polish.title;
 
   return queue.enqueue(promo) ? promo : null;
 }

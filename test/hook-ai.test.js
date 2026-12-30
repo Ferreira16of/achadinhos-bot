@@ -40,8 +40,8 @@ test('IA gera gancho válido e ele entra no post', async () => {
   assert.equal(capture.opts.headers.authorization, 'Bearer chave-de-teste');
   const body = JSON.parse(capture.opts.body);
   assert.equal(body.model, 'deepseek-v4-1-flash-1017');
-  assert.equal(body.max_tokens, 300);
-  assert.equal(body.reasoning_effort, 'low');
+  assert.equal(body.max_tokens, 600);
+  assert.equal(body.reasoning_effort, 'none');
   assert.match(body.messages[1].content, /De: R\$ 129,00/);
   assert.match(body.messages[1].content, /Por: R\$ 75,00/);
   assert.match(body.messages[1].content, /Desconto: 42%/);
@@ -176,4 +176,18 @@ test('config do gancho IA: padrões, desligar e avisos', () => {
 
   const urlRuim = parseConfig({ COARENA_API_KEY: 'x', COARENA_BASE_URL: 'coarena' });
   assert.ok(validateConfig(urlRuim).errors.some((e) => e.includes('COARENA_BASE_URL')));
+});
+
+// 2026-12-30: IA deixa o post bonito — gancho + nome limpo numa chamada só.
+const { parseAiPolish, validateAiTitle } = require('../src/hook-ai');
+test('parseAiPolish aceita JSON com gancho e nome do mesmo produto', () => {
+  const promo = { title: '🔥🔥 TORRADEIRA PRETA CROC CADENCE 127V FRETE GRÁTIS LOJA OFICIAL 🔥', prices: [{ cents: 12900 }, { cents: 7500 }] };
+  const out = parseAiPolish('{"gancho":"TORRADINHAS CROCANTES COM 42% OFF","nome":"Torradeira Preta Croc Cadence 127V"}', promo);
+  assert.equal(out.hook, 'TORRADINHAS CROCANTES COM 42% OFF');
+  assert.equal(out.title, 'Torradeira Preta Croc Cadence 127V');
+});
+test('nome inventado de outro produto é rejeitado', () => {
+  const promo = { title: 'Torradeira Preta Croc Cadence 127V', prices: [{ cents: 7500 }] };
+  assert.equal(validateAiTitle('Air Fryer Philips Walita 4L', promo), null);
+  assert.equal(validateAiTitle('Torradeira Cadence por R$ 10', promo), null);
 });
