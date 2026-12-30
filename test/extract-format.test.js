@@ -125,3 +125,16 @@ test('gancho da fonte só vale se for diferente do título; genérico é determi
   assert.ok(GENERIC_HOOKS.includes(a));
   assert.notEqual(a.toLowerCase(), semContexto.title.toLowerCase());
 });
+
+// Regressão 2026-12-30: post Shopee com link Amazon no rodapé não pode virar
+// oferta Amazon desencontrada (link primário manda).
+const { processMessage } = require('../src/listener');
+test('post de outra loja com Amazon no rodapé é ignorado', async () => {
+  const queue = { enqueue: async () => { throw new Error('não devia enfileirar'); } };
+  const config = { requirePrice: false, amazonTag: 'anthonyf02-20', hookAi: false };
+  const msg = {
+    body: '✅ Produto Shopee\\nPOR R$ 50,00',
+    urls: ['https://s.shopee.com.br/abc', 'https://www.amazon.com.br/dp/B0ABCDEFGH'],
+  };
+  assert.equal(await processMessage(msg, 'fonte', { config, queue }), null);
+});

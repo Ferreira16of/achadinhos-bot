@@ -3,7 +3,7 @@
 // link de afiliado e enfileira pro Telegram. Nada é enviado pelo WhatsApp.
 const logger = require('./logger');
 const { extractPromoInfo } = require('./extract');
-const { convertLink } = require('./affiliate');
+const { convertLink, isAmazonUrl, isOtherStoreUrl } = require('./affiliate');
 const { generateAiHook } = require('./hook-ai');
 
 /**
@@ -29,7 +29,17 @@ async function processMessage(message, sourceName, deps) {
   const convert = deps.convert || convertLink;
   const info = extractPromoInfo(message.body || '');
   // Fonte Telegram: o link de compra vem no href da âncora, não no texto
-  const urls = prioritizeUrls([...(message.urls || []), ...info.urls]);
+  const orderedUrls = [...(message.urls || []), ...info.urls];
+  // Link primário manda: canal-fonte costuma pôr link Amazon no rodapé de
+  // post de outra loja (ex.: Shopee). Se o primeiro link de loja do post é
+  // de outra loja, o produto/preço são dela — pular, senão sai oferta
+  // desencontrada (título/preço da Shopee com link Amazon do rodapé).
+  const primaryStoreUrl = orderedUrls.find((u) => isAmazonUrl(u) || isOtherStoreUrl(u));
+  if (primaryStoreUrl && isOtherStoreUrl(primaryStoreUrl)) {
+    logger.debug('[Listener] Link primário é de outra loja — ignorando (Amazon no rodapé não conta).');
+    return null;
+  }
+  const urls = prioritizeUrls(orderedUrls);
   if (urls.length === 0) {
     logger.debug('[Listener] Mensagem sem URL — ignorando.');
     return null;
