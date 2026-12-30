@@ -1,0 +1,59 @@
+name: Achadinhos Bot
+
+# Uma passada do bot a cada 5 minutos (mínimo do cron do GitHub).
+# O token NUNCA vai em arquivo: ele fica no secret TELEGRAM_BOT_TOKEN
+# do repo (Settings > Secrets and variables > Actions) e entra só como
+# variável de ambiente deste job. Nada de .env commitado.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+# Só leitura do código; o bot não escreve no repo (estado vai pro cache)
+permissions:
+  contents: read
+
+# Uma passada por vez: se uma atrasar, a próxima espera (não sobrepõe)
+concurrency:
+  group: achadinhos-bot
+  cancel-in-progress: false
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: '-1005811764285'
+      AMAZON_TAG: anthonyf02-20
+      SOURCE_MODE: telegram
+      TELEGRAM_SOURCE_CHANNELS: achadinhostv,cpromosamazon
+      # Padrão seguro: dry-run (só loga, não posta). Pra postar de verdade,
+      # crie a variável DRY_RUN=false em Settings > Secrets and variables >
+      # Actions > Variables — sem precisar de commit.
+      DRY_RUN: ${{ vars.DRY_RUN || 'true' }}
+      RUN_ONCE_MAX_SECONDS: '240'
+      DATA_DIR: ./data
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # Estado entre passadas: último post visto por canal, fila e dedup
+      # (data/). A chave é única por execução pra sempre salvar o estado
+      # novo; o restore-keys pega o cache mais recente da passada anterior.
+      - name: Restaurar estado (data/)
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: achadinhos-data-${{ github.run_id }}
+          restore-keys: |
+            achadinhos-data-
+
+      # Modo telegram usa só Node puro: sem npm install.
+      - name: Uma passada do bot
+        run: node src/scripts/run-once.js

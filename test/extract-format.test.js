@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { extractPromoInfo, extractPrices, formatPrice } = require('../src/extract');
-const { escapeMarkdownV2, formatPost } = require('../src/format');
+const { escapeMarkdownV2, formatPost, makeHook, GENERIC_HOOKS } = require('../src/format');
 
 test('extrai URL, preços e título da mensagem-fonte', () => {
   const info = extractPromoInfo(
@@ -37,7 +37,7 @@ test('formato DE/POR exato do canal', () => {
     affiliateUrl: 'https://www.amazon.com.br/dp/B09B8V1LZ3?tag=anthonyf02-20',
   }, {});
   assert.equal(text, [
-    '*ECHO DOT 5ª GERAÇÃO*',
+    '*CASA INTELIGENTE*',
     '✅ Echo Dot 5ª geração',
     '',
     '➡️ _DE ~R$ 649,00~_',
@@ -66,4 +66,62 @@ test('caption de foto respeita 1024 truncando o título', () => {
   }, {}, { limit: 1024 });
   assert.ok(text.length <= 1024, `tamanho ${text.length}`);
   assert.ok(text.includes('…'));
+});
+
+
+test('gancho NUNCA repete o nome do produto (reclamação do Anthony)', () => {
+  // Exemplo real: torradeira DE 129 POR 75 = 42% off
+  const torradeira = {
+    title: 'Torradeira Preta Croc! Cadence 127V',
+    prices: [{ cents: 12900 }, { cents: 7500 }],
+    affiliateUrl: 'https://www.amazon.com.br/dp/B0DHW5KH58?tag=anthonyf02-20',
+  };
+  assert.equal(makeHook(torradeira, {}), 'QUASE METADE DO PREÇO');
+  const post = formatPost(torradeira, {});
+  assert.ok(post.startsWith('*QUASE METADE DO PREÇO*\n✅ Torradeira Preta Croc\\! Cadence 127V'));
+  assert.ok(!post.includes('TORRADEIRA PRETA CROC'));
+
+  // Exemplo real: smartphone POR 899 sem DE -> categoria
+  const smartphone = {
+    title: 'Smartphone Motorola Moto G37 5G - 64GB 4GB RAM',
+    prices: [{ cents: 89900 }],
+    affiliateUrl: 'https://www.amazon.com.br/dp/B0HHNNG82T?tag=anthonyf02-20',
+  };
+  assert.equal(makeHook(smartphone, {}), 'PRA TROCAR DE CELULAR');
+
+  // Desconto de metade ou mais
+  assert.equal(makeHook({ title: 'Produto X', prices: [{ cents: 10000 }, { cents: 4990 }] }, {}),
+    'METADE DO PREÇO OU MENOS');
+  // Faixas de desconto
+  assert.equal(makeHook({ title: 'Produto X', prices: [{ cents: 1399 }, { cents: 930 }] }, {}),
+    '34% DE DESCONTO');
+  // Cupom presente (sem desconto forte)
+  assert.equal(makeHook({ title: 'Kindle 16 GB', prices: [{ cents: 49900 }], coupon: 'KINDLE10' }, {}),
+    'COM CUPOM AINDA');
+  // Preço baixo
+  assert.equal(makeHook({ title: 'Cabo USB-C 1m', prices: [{ cents: 1490 }] }, {}),
+    'MENOS DE 20 REAIS');
+  // Categoria
+  assert.equal(makeHook({ title: 'Air Fryer Mondial 5L', prices: [{ cents: 39900 }] }, {}),
+    'PRA SUA COZINHA');
+});
+
+test('gancho da fonte só vale se for diferente do título; genérico é determinístico', () => {
+  const promo = { title: 'Tênis Nike Revolution 7', prices: [{ cents: 29999 }] };
+  // Gancho próprio da fonte, diferente do produto: usa
+  assert.equal(makeHook({ ...promo, hookCandidate: 'PROMOÇÃO IMPERDÍVEL' }, {}),
+    'PROMOÇÃO IMPERDÍVEL');
+  // Gancho da fonte repetindo o produto: ignora e deriva outro
+  const derivado = makeHook({ ...promo, hookCandidate: 'Tênis Nike Revolution 7' }, {});
+  assert.notEqual(derivado.toLowerCase(), promo.title.toLowerCase());
+  // HOOK fixo repetindo o produto também é ignorado
+  assert.notEqual(makeHook(promo, { hook: 'TÊNIS NIKE REVOLUTION 7' }).toLowerCase(),
+    promo.title.toLowerCase());
+  // Sem contexto nenhum: genérico rotativo, mesmo resultado em retry
+  const semContexto = { title: 'Produto Misterioso XYZ', prices: [{ cents: 123456 }] };
+  const a = makeHook(semContexto, {});
+  const b = makeHook(semContexto, {});
+  assert.equal(a, b);
+  assert.ok(GENERIC_HOOKS.includes(a));
+  assert.notEqual(a.toLowerCase(), semContexto.title.toLowerCase());
 });

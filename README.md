@@ -6,7 +6,7 @@ sem QR), pega só os links da **Amazon**, troca a tag de afiliado pela sua
 pelo bot **@achadinsbot**, no formato do canal:
 
 ```
-GANCHO EM CAIXA ALTA
+QUASE METADE DO PREÇO
 ✅ nome do produto
 
 ➡️ DE R$ 649,00
@@ -14,6 +14,15 @@ GANCHO EM CAIXA ALTA
 
 🔗 https://www.amazon.com.br/dp/B09B8V1LZ3?tag=anthonyf02-20
 ```
+
+O gancho **nunca repete o nome do produto**: ele é derivado do contexto da
+oferta — desconto (42% off vira `QUASE METADE DO PREÇO`; 50% ou mais,
+`METADE DO PREÇO OU MENOS`), cupom presente (`COM CUPOM AINDA`), preço
+baixo (`MENOS DE 50 REAIS`), categoria detectável (`PRA SUA COZINHA`,
+`PRA TROCAR DE CELULAR`, `PRO SETUP GAMER`...) ou um gancho genérico de
+achadinho (`ACHADINHO DO DIA`, `CORRE QUE ACABA`...) escolhido por hash do
+título, pra não mudar em retry. Se a fonte trouxer um gancho próprio
+diferente do produto, ele é aproveitado.
 
 Se o post-fonte tiver foto, o repost vai com foto. Se tiver dois preços, o
 maior vira o DE e o menor o POR; com um preço, vai só o POR (sempre com
@@ -134,6 +143,7 @@ disso é carregado — nem o Puppeteer.
 | `npm start` | Roda o bot |
 | `npm run dev` | Roda com reinício automático ao editar código |
 | `npm run check` | Valida config + token do Telegram (getMe), sem postar |
+| `npm run run-once` | Uma passada só (poll + fila até esvaziar/teto) e sai — é o que o GitHub Actions roda |
 | `npm run list-groups` | Lista grupos/canais do WhatsApp com os IDs (só modo whatsapp/both) |
 | `npm test` | Testes (parser, extração, afiliado, formato, Telegram mockado, fila) |
 
@@ -143,13 +153,47 @@ Veja `.env.example`, comentado. Resumo: `TELEGRAM_BOT_TOKEN`,
 `TELEGRAM_CHAT_ID`, `DRY_RUN`, `SOURCE_MODE` (`telegram`|`whatsapp`|`both`),
 `TELEGRAM_SOURCE_CHANNELS`, `TELEGRAM_POLL_SECONDS`, `PROCESS_BACKLOG`,
 `SOURCE_GROUPS` (só WhatsApp), `AMAZON_TAG`, `HOOK` (gancho fixo opcional;
-vazio = gerado do título), `REQUIRE_PRICE`,
-`QUEUE_DELAY_MIN_MS`/`QUEUE_DELAY_MAX_MS` (anti-flood),
+vazio = derivado do contexto da oferta, nunca repete o produto),
+`REQUIRE_PRICE`, `QUEUE_DELAY_MIN_MS`/`QUEUE_DELAY_MAX_MS` (anti-flood),
+`RUN_ONCE_MAX_SECONDS` (teto de uma passada do run-once),
 `DEDUP_RETENTION_HOURS`, `DATA_DIR`, `LOG_LEVEL`.
+
+## Rodar no GitHub Actions (sem máquina ligada)
+
+O workflow `.github/workflows/bot.yml` roda **uma passada a cada 5 minutos**
+(mínimo do cron do GitHub) com `node src/scripts/run-once.js`: valida a
+config, confere o token no `getMe`, lê os canais-fonte uma vez, posta o que
+tiver de novo respeitando o anti-flood e o teto de `RUN_ONCE_MAX_SECONDS`
+(240s; o que sobrar fica na fila pra próxima passada) e sai. Dá pra disparar
+na mão em **Actions → Achadinhos Bot → Run workflow** (`workflow_dispatch`).
+Um `concurrency` garante que duas passadas nunca rodam ao mesmo tempo.
+
+- **Token só como secret, nunca em arquivo.** O token do @achadinsbot fica em
+  **Settings → Secrets and variables → Actions → Secrets** como
+  `TELEGRAM_BOT_TOKEN` e entra no job só como variável de ambiente. O `.env`
+  **não vai pro repo** em hipótese nenhuma (está no `.gitignore`): repo
+  privado não é cofre, e token commitado fica no histórico pra sempre.
+- **Estado entre passadas** (último post visto por canal, fila, dedup) fica
+  em `data/` e é guardado com `actions/cache`: cada passada restaura o cache
+  mais recente e salva o estado novo no fim.
+- **Virar a chave pra postar de verdade**: por padrão o workflow roda em
+  dry-run (`DRY_RUN` cai pra `true` se a variável não existir) — ele capta,
+  converte e só loga. Pra postar, crie a variável **`DRY_RUN=false`** em
+  **Settings → Secrets and variables → Actions → Variables**. Sem commit,
+  sem mexer em código. Pra voltar ao dry-run, apague a variável ou ponha
+  `true`.
+- **Limitações**: o cron do GitHub pode atrasar alguns minutos em horário de
+  pico (e o mínimo é 5 min, então o repost sai até ~5 min depois do
+  post-fonte, mais o anti-flood). O cache do Actions pode ser apagado se
+  ficar ~7 dias sem uso ou estourar a cota do repo — se isso acontecer, a
+  próxima passada refaz o baseline (não inunda o canal, só perde o que saiu
+  nesse intervalo) e o dedup zera. Pra repost em ~1 min e estado em disco de
+  verdade, rode com `npm start` numa VPS/PC.
 
 ## Onde rodar 24h
 
-O bot precisa de uma máquina ligada o tempo todo:
+No GitHub Actions (acima) não precisa de máquina nenhuma. Rodando o loop
+contínuo (`npm start`), o bot precisa de uma máquina ligada o tempo todo:
 
 - **Seu PC** ligado 24h: funciona, mas se desligar/dormir, para de captar
   (fila e estado em disco recuperam de onde parou; post que saiu enquanto
@@ -173,8 +217,9 @@ O bot precisa de uma máquina ligada o tempo todo:
   são ignorados. O @cpromosamazon é a fonte que rende.
 - **O preço vem do post-fonte.** O bot não reverifica preço nem estoque na
   Amazon. Se a fonte postou preço velho/errado, o repost sai com ele.
-- **Título e gancho vêm do post-fonte** (limpos de emoji/markdown). Fonte
-  bagunçada = post bagunçado. `HOOK` fixo ajuda se quiser gancho sempre igual.
+- **O título vem do post-fonte** (limpo de emoji/markdown); o gancho é
+  derivado do contexto e nunca repete o produto. Fonte bagunçada = título
+  bagunçado. `HOOK` fixo ajuda se quiser gancho sempre igual.
 - Só entra oferta com link de produto da Amazon. Cupom solto, link de outra
   loja e página genérica da Amazon são ignorados.
 - A foto repostada é a do post-fonte; se ela não baixar, posta só texto.
@@ -196,6 +241,8 @@ src/queue.js               fila FIFO persistente + dedup persistido
 src/listener.js            processa mensagem/post-fonte e enfileira
 src/whatsapp.js            cliente WhatsApp opcional (QR no terminal, LocalAuth)
 src/scripts/check.js       valida config + token sem postar
+src/scripts/run-once.js    uma passada só (GitHub Actions): poll + drena a fila
+.github/workflows/bot.yml  cron de 5 min no Actions, token via secret
 src/scripts/list-groups.js lista grupos/canais do WhatsApp e IDs
 test/                      testes com node:test (fixture real, fetch mockado)
 ```

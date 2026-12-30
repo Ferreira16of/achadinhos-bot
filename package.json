@@ -13,10 +13,11 @@
   "private": true,
   "scripts": {
     "check": "node src/scripts/check.js",
+    "run-once": "node src/scripts/run-once.js",
     "dev": "node --watch index.js",
     "list-groups": "node src/scripts/list-groups.js",
     "start": "node index.js",
     "test": "node --test test/*.test.js"
   },
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

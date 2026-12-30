@@ -74,8 +74,12 @@ function parseConfig(env = process.env) {
     // Afiliado: SÓ Amazon
     amazonTag: (env.AMAZON_TAG || '').trim(),
     requirePrice: parseBool(env.REQUIRE_PRICE, false),
-    // Gancho fixo opcional; vazio = gerado a partir do título
+    // Gancho fixo opcional; vazio = derivado do contexto da oferta
+    // (desconto, cupom, preço, categoria) — nunca repete o produto
     hook: (env.HOOK || '').trim(),
+    // Teto de tempo de uma passada do run-once (GitHub Actions roda a
+    // cada 5 min; o que sobrar na fila vai pra próxima passada)
+    runOnceMaxMs: Math.max(10, parseIntOr(env.RUN_ONCE_MAX_SECONDS, 240)) * 1000,
     // Anti-flood do Telegram: espera aleatória entre posts
     queueDelayMinMs: parseIntOr(env.QUEUE_DELAY_MIN_MS, 30000),
     queueDelayMaxMs: parseIntOr(env.QUEUE_DELAY_MAX_MS, 90000),

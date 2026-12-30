@@ -20,6 +20,7 @@ class PromoQueue {
     this.sender = sender; // async (promo) => void
     this.sleep = deps.sleep || sleepReal;
     this.random = deps.random || Math.random;
+    this.now = deps.now || Date.now;
     this.queue = [];
     this.seen = new Map(); // hash -> timestamp
     this.processing = false;
@@ -80,39 +81,95 @@ class PromoQueue {
   get size() { return this.queue.length; }
   stop() { this.processing = false; }
 
+  // Espera anti-flood sorteada entre posts (configurável no .env)
+  antiFloodWaitMs() {
+    const { queueDelayMinMs: min, queueDelayMaxMs: max } = this.config;
+    return Math.round(min + this.random() * Math.max(0, max - min));
+  }
+
+  // Tenta enviar o primeiro da fila. Retorna 'sent' | 'retry' | 'discarded'.
+  async sendNext() {
+    const promo = this.queue[0];
+    if (!promo) return null;
+    try {
+      await this.sender(promo);
+      this.queue.shift();
+      logger.info(`[Fila] ✅ Postada: "${promo.title || 'Sem título'}". Restam ${this.queue.length}.`);
+      this.persist();
+      return 'sent';
+    } catch (err) {
+      promo.attempts = (promo.attempts || 0) + 1;
+      logger.error(`[Fila] ❌ Erro ao postar (tentativa ${promo.attempts}/3): ${err.message}`);
+      let outcome;
+      if (promo.attempts >= 3) {
+        this.queue.shift();
+        logger.error('[Fila] Descartando promoção após 3 falhas.');
+        outcome = 'discarded';
+      } else {
+        this.queue.push(this.queue.shift()); // vai pro fim, tenta depois
+        outcome = 'retry';
+      }
+      this.persist();
+      return outcome;
+    }
+  }
+
+  // Loop contínuo (npm start): processa pra sempre, dormindo com fila vazia.
   async start() {
     if (this.processing) return;
     this.processing = true;
     logger.info('[Fila] Processador iniciado.');
     let first = true;
     while (this.processing) {
-      const promo = this.queue[0];
-      if (!promo) { await this.sleep(2000); continue; }
+      if (!this.queue[0]) { await this.sleep(2000); continue; }
       if (!first) {
-        const { queueDelayMinMs: min, queueDelayMaxMs: max } = this.config;
-        const wait = Math.round(min + this.random() * Math.max(0, max - min));
+        const wait = this.antiFloodWaitMs();
         if (wait > 0) {
           logger.info(`[Fila] Anti-flood: aguardando ${Math.round(wait / 1000)}s antes do próximo post...`);
           await this.sleep(wait);
         }
       }
+      if (!this.processing) break;
       first = false;
-      try {
-        await this.sender(promo);
-        this.queue.shift();
-        logger.info(`[Fila] ✅ Postada: "${promo.title || 'Sem título'}". Restam ${this.queue.length}.`);
-      } catch (err) {
-        promo.attempts = (promo.attempts || 0) + 1;
-        logger.error(`[Fila] ❌ Erro ao postar (tentativa ${promo.attempts}/3): ${err.message}`);
-        if (promo.attempts >= 3) {
-          this.queue.shift();
-          logger.error('[Fila] Descartando promoção após 3 falhas.');
-        } else {
-          this.queue.push(this.queue.shift()); // vai pro fim, tenta depois
+      await this.sendNext();
+    }
+  }
+
+  /**
+   * Uma passada só (GitHub Actions / run-once): processa a fila até
+   * esvaziar ou bater o teto de tempo (maxMs), respeitando o anti-flood
+   * entre posts. O que sobrar fica persistido pra próxima passada.
+   * Item que falhar não é retentado na mesma passada (sem loop infinito).
+   * Retorna { sent, failed, discarded, remaining, timedOut }.
+   */
+  async drain({ maxMs = 240000 } = {}) {
+    const startedAt = this.now();
+    const result = { sent: 0, failed: 0, discarded: 0, remaining: this.queue.length, timedOut: false };
+    const tried = new Set();
+    let first = true;
+    while (this.queue.length > 0) {
+      const promo = this.queue[0];
+      const key = promo.hash || promoHash(promo);
+      if (tried.has(key)) break; // já tentou nesta passada: fica pra próxima
+      if (!first) {
+        const wait = this.antiFloodWaitMs();
+        if (wait > 0) {
+          if (this.now() - startedAt + wait > maxMs) { result.timedOut = true; break; }
+          logger.info(`[Fila] Anti-flood: aguardando ${Math.round(wait / 1000)}s antes do próximo post...`);
+          await this.sleep(wait);
         }
       }
-      this.persist();
+      if (this.now() - startedAt > maxMs) { result.timedOut = true; break; }
+      first = false;
+      tried.add(key);
+      const outcome = await this.sendNext();
+      if (outcome === 'sent') result.sent += 1;
+      else if (outcome === 'discarded') result.discarded += 1;
+      else if (outcome === 'retry') result.failed += 1;
     }
+    result.remaining = this.queue.length;
+    this.persist();
+    return result;
   }
 }
 
