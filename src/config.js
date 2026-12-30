@@ -60,7 +60,7 @@ function parseConfig(env = process.env) {
     // Canais públicos do Telegram lidos pela prévia t.me/s/<canal>
     telegramSourceChannels: parseChannels(
       env.TELEGRAM_SOURCE_CHANNELS === undefined
-        ? 'achadinhostv,cpromosamazon' : env.TELEGRAM_SOURCE_CHANNELS),
+        ? 'cpromosamazon,achadoshardware,urubudaspromocoes,gtofertas,canalcuponeirosofc,GrupoPromoZilla' : env.TELEGRAM_SOURCE_CHANNELS),
     telegramPollSeconds: Math.max(15, parseIntOr(env.TELEGRAM_POLL_SECONDS, 60)),
     // false (padrão): primeira leitura só marca baseline, sem inundar o canal
     processBacklog: parseBool(env.PROCESS_BACKLOG, false),
@@ -122,7 +122,7 @@ function validateConfig(config, opts = {}) {
   const usaTelegram = config.sourceMode === 'telegram' || config.sourceMode === 'both';
   const usaWhatsApp = config.sourceMode === 'whatsapp' || config.sourceMode === 'both';
   if (opts.requireSource !== false && usaTelegram && config.telegramSourceChannels.length === 0) {
-    errors.push('TELEGRAM_SOURCE_CHANNELS vazio no .env — informe os canais públicos-fonte separados por vírgula (ex.: achadinhostv,cpromosamazon).');
+    errors.push('TELEGRAM_SOURCE_CHANNELS vazio no .env — informe os canais públicos-fonte separados por vírgula (ex.: cpromosamazon,achadoshardware,urubudaspromocoes,gtofertas,canalcuponeirosofc,GrupoPromoZilla).');
   }
   for (const canal of config.telegramSourceChannels || []) {
     if (!/^[A-Za-z0-9_]{5,}$/.test(canal)) {

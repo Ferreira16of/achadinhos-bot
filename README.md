@@ -129,7 +129,7 @@ TELEGRAM_BOT_TOKEN=cole-o-token-do-botfather-aqui
 TELEGRAM_CHAT_ID=-1005811764285
 DRY_RUN=true
 SOURCE_MODE=telegram
-TELEGRAM_SOURCE_CHANNELS=achadinhostv,cpromosamazon
+TELEGRAM_SOURCE_CHANNELS=cpromosamazon,achadoshardware,urubudaspromocoes,gtofertas,canalcuponeirosofc,GrupoPromoZilla
 AMAZON_TAG=anthonyf02-20
 ```
 

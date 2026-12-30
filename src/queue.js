@@ -9,9 +9,22 @@ const logger = require('./logger');
 const sleepReal = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function promoHash(promo) {
-  const key = [promo.affiliateUrl || '', promo.title || '',
-    (promo.prices || []).map((p) => p.cents ?? p).join(',')].join('|').toLowerCase();
+  // Dedup por ASIN: a mesma oferta vinda de canais diferentes (título/preço
+  // escritos de outro jeito) é a mesma oferta — não posta duas vezes.
+  const asin = /\/dp\/([A-Z0-9]{10})/i.exec(promo.affiliateUrl || '');
+  const key = asin ? `asin:${asin[1].toUpperCase()}`
+    : [promo.affiliateUrl || '', promo.title || '',
+      (promo.prices || []).map((p) => p.cents ?? p).join(',')].join('|').toLowerCase();
   return crypto.createHash('sha256').update(key).digest('hex');
+}
+
+// Desconto % da oferta (0 se só tem um preço): fila prioriza desconto maior,
+// porque com várias fontes o volume passa do que o anti-flood deixa postar.
+function discountOf(promo) {
+  const cents = (promo.prices || []).map((p) => p.cents ?? p).filter((c) => c > 0);
+  if (cents.length < 2) return 0;
+  const max = Math.max(...cents); const min = Math.min(...cents);
+  return max > min ? (1 - min / max) * 100 : 0;
 }
 
 class PromoQueue {
@@ -152,6 +165,13 @@ class PromoQueue {
     const startedAt = this.now();
     const result = { sent: 0, failed: 0, discarded: 0, remaining: this.queue.length, timedOut: false };
     const tried = new Set();
+    // Oferta velha (>2h na fila) já perdeu o sentido: descarta.
+    const cutoff = this.now() - 2 * 3600 * 1000;
+    const before = this.queue.length;
+    this.queue = this.queue.filter((p) => !p.enqueuedAt || Date.parse(p.enqueuedAt) >= cutoff);
+    if (this.queue.length < before) logger.info(`[Fila] ${before - this.queue.length} oferta(s) velha(s) descartada(s).`);
+    // Maior desconto primeiro (estável pros empates: ordem de chegada).
+    this.queue.sort((a, b) => discountOf(b) - discountOf(a));
     let first = true;
     while (this.queue.length > 0) {
       const promo = this.queue[0];
@@ -179,4 +199,4 @@ class PromoQueue {
   }
 }
 
-module.exports = { PromoQueue, promoHash };
+module.exports = { PromoQueue, promoHash, discountOf };

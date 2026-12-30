@@ -108,3 +108,15 @@ test('config: valida token, fontes e dry-run padrão seguro', () => {
     TELEGRAM_BOT_TOKEN: '123:abc', SOURCE_GROUPS: '120363@g.us', AMAZON_TAG: 'anthonyf02-20' }));
   assert.deepEqual(ok.errors, []);
 });
+
+// 2026-12-30: várias fontes — dedup por ASIN e prioridade por desconto.
+const { promoHash, discountOf } = require('../src/queue');
+test('dedup por ASIN ignora título/preço diferentes da mesma oferta', () => {
+  const a = { affiliateUrl: 'https://www.amazon.com.br/dp/B0ABCDEFGH?tag=x-20', title: 'Um', prices: [{ cents: 1000 }] };
+  const b = { affiliateUrl: 'https://www.amazon.com.br/produto/dp/B0ABCDEFGH?tag=y-20', title: 'Outro', prices: [{ cents: 900 }] };
+  assert.equal(promoHash(a), promoHash(b));
+});
+test('discountOf calcula o desconto e zera com um preço só', () => {
+  assert.equal(Math.round(discountOf({ prices: [{ cents: 10000 }, { cents: 6000 }] })), 40);
+  assert.equal(discountOf({ prices: [{ cents: 6000 }] }), 0);
+});

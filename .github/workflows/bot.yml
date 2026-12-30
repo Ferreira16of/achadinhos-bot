@@ -31,12 +31,15 @@ jobs:
       TELEGRAM_CHAT_ID: '-1005811764285'
       AMAZON_TAG: anthonyf02-20
       SOURCE_MODE: telegram
-      TELEGRAM_SOURCE_CHANNELS: achadinhostv,cpromosamazon
+      TELEGRAM_SOURCE_CHANNELS: cpromosamazon,achadoshardware,urubudaspromocoes,gtofertas,canalcuponeirosofc,GrupoPromoZilla
       # Padrão seguro: dry-run (só loga, não posta). Pra postar de verdade,
       # crie a variável DRY_RUN=false em Settings > Secrets and variables >
       # Actions > Variables — sem precisar de commit.
       DRY_RUN: ${{ vars.DRY_RUN || 'true' }}
       RUN_ONCE_MAX_SECONDS: '240'
+      # Volume alto de fontes: anti-flood mais curto pra fila andar
+      QUEUE_DELAY_MIN_MS: '15000'
+      QUEUE_DELAY_MAX_MS: '40000'
       DATA_DIR: ./data
     steps:
       - name: Baixar o código

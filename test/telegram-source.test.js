@@ -129,7 +129,7 @@ test('post novo depois do baseline é processado uma vez só', async () => {
 test('config: modo telegram é o padrão e não exige SOURCE_GROUPS', () => {
   const config = parseConfig({ AMAZON_TAG: 'anthonyf02-20' });
   assert.equal(config.sourceMode, 'telegram');
-  assert.deepEqual(config.telegramSourceChannels, ['achadinhostv', 'cpromosamazon']);
+  assert.deepEqual(config.telegramSourceChannels, ['cpromosamazon', 'achadoshardware', 'urubudaspromocoes', 'gtofertas', 'canalcuponeirosofc', 'GrupoPromoZilla']);
   assert.equal(config.telegramPollSeconds, 60);
   assert.equal(config.processBacklog, false);
   const { errors } = validateConfig(config);
